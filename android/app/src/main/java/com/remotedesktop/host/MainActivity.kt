@@ -60,7 +60,6 @@ class MainActivity : AppCompatActivity() {
         scroll = ScrollView(this).apply { addView(logView) }
 
         root.addView(serverEdit)
-        root.addView(deviceText)
         root.addView(btnConnect)
         root.addView(btnDisconnect)
         root.addView(btnPickFile)
