@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RemoteDesk 被控端</string>
+    <string name="server_hint">服务端地址，如 ws://192.168.1.10:8000</string>
+    <string name="connect">连接</string>
+    <string name="disconnect">断开</string>
+    <string name="device_info">设备 ID：%1$s  密码：%2$s</string>
+    <string name="accessibility_hint">请在系统设置中开启「RemoteDesk 被控端」无障碍服务以允许远程输入</string>
+    <string name="projection_hint">需要授权屏幕投射以共享屏幕</string>
+</resources>

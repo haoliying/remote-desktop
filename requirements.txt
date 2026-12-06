@@ -1,0 +1,12 @@
+# 服务端
+fastapi>=0.100
+uvicorn>=0.20
+
+# 客户端
+websockets>=12.0
+Pillow>=10.0
+mss>=9.0          # 高性能屏幕捕获（Windows/macOS/Linux）
+pynput>=1.7       # 鼠标键盘控制（需图形环境）
+
+# 打包（仅构建时）
+pyinstaller>=6.0

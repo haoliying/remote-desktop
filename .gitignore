@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# PyInstaller
+build/
+dist/
+*.spec.bak
+
+# Gradle / Android
+.gradle/
+local.properties
+app/build/
+.idea/
+*.iml
+
+# 接收的文件
+received/
+
+# 系统
+.DS_Store
+Thumbs.db

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>远程桌面 · 主控端</title>
+<style>
+  :root {
+    --bg:#0f1115; --panel:#1a1d23; --border:#2a2e37; --text:#e6e8eb;
+    --muted:#8b909a; --accent:#4f8cff; --ok:#2ecc71; --warn:#e67e22; --err:#e74c3c;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI","PingFang SC",sans-serif;
+         background:var(--bg); color:var(--text); height:100vh; overflow:hidden; }
+  .app { display:flex; height:100vh; }
+  .panel { width:330px; flex-shrink:0; background:var(--panel);
+           border-right:1px solid var(--border); padding:20px; display:flex; flex-direction:column; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:20px; }
+  .field { margin-bottom:13px; }
+  .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .field input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
+                 background:#12151a; color:var(--text); font-size:14px; outline:none; }
+  .field input:focus { border-color:var(--accent); }
+  .btn { width:100%; padding:10px; border:none; border-radius:8px; font-size:14px;
+         cursor:pointer; font-weight:600; margin-bottom:9px; }
+  .btn-primary { background:var(--accent); color:#fff; }
+  .btn-primary:hover { background:#3d7aef; }
+  .btn-primary:disabled { background:#3a3f49; color:#777; cursor:not-allowed; }
+  .btn-danger { background:#3a2020; color:#ff8a8a; }
+  .btn-danger:disabled { opacity:.4; cursor:not-allowed; }
+  .btn-ghost { background:#232833; color:#c8cdd6; }
+  .btn-ghost:hover { background:#2c323e; }
+  .status { padding:9px 12px; border-radius:8px; font-size:13px; margin:4px 0 14px;
+            background:#12151a; border:1px solid var(--border); color:var(--muted); }
+  .status.ok { color:var(--ok); border-color:#1e5e3a; }
+  .status.warn { color:var(--warn); border-color:#6b4a1e; }
+  .status.err { color:var(--err); border-color:#6b2e2e; }
+  .sec-title { font-size:12px; color:var(--muted); margin:10px 0 7px; font-weight:600; }
+  .transfers { max-height:130px; overflow-y:auto; margin-bottom:10px; }
+  .transfer { background:#12151a; border:1px solid var(--border); border-radius:7px;
+              padding:7px 9px; margin-bottom:6px; font-size:12px; }
+  .transfer .row { display:flex; justify-content:space-between; gap:8px; }
+  .transfer .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar { height:4px; background:#2a2e37; border-radius:3px; margin-top:5px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--accent); width:0; transition:width .2s; }
+  .log-title { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  .log { flex:1; min-height:70px; overflow-y:auto; background:#12151a; border:1px solid var(--border);
+         border-radius:8px; padding:9px; font-size:12px; line-height:1.6; color:#b8bec8; }
+  .log div { border-bottom:1px solid #1e222a; padding:2px 0; word-break:break-all; }
+  .log .t { color:#666; }
+  .hint { font-size:11px; color:#555; margin-top:10px; line-height:1.6; }
+  .main { flex:1; display:flex; align-items:center; justify-content:center;
+          position:relative; background:#08090c; overflow:hidden; }
+  canvas { max-width:100%; max-height:100%; cursor:crosshair; outline:none; }
+  .overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+             color:#4a4f5a; font-size:15px; pointer-events:none; text-align:center; padding:20px; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <h1>远程桌面 · 主控端</h1>
+    <div class="sub">输入被控端设备 ID 与临时密码进行连接</div>
+
+    <div class="field"><label>设备 ID（9 位）</label>
+      <input id="deviceId" maxlength="9" placeholder="例如 123456789" autocomplete="off"></div>
+    <div class="field"><label>临时密码（6 位）</label>
+      <input id="password" type="password" maxlength="6" placeholder="被控端显示的密码"></div>
+
+    <button class="btn btn-primary" id="connectBtn">连接远程设备</button>
+    <button class="btn btn-danger" id="disconnectBtn" disabled>断开连接</button>
+    <div class="status" id="status">未连接</div>
+
+    <div class="sec-title">文件传输</div>
+    <input type="file" id="fileInput" multiple>
+    <button class="btn btn-ghost" id="uploadBtn" disabled>发送文件到被控端</button>
+    <div class="transfers" id="transfers"></div>
+
+    <div class="log-title">事件日志</div>
+    <div class="log" id="log"></div>
+    <div class="hint">连接需被控端用户手动确认。点击画面操作远程鼠标键盘；按 Esc 释放焦点。</div>
+  </aside>
+
+  <main class="main">
+    <canvas id="screen" tabindex="0" width="960" height="540"></canvas>
+    <div class="overlay" id="overlay">等待连接…<br><br>连接成功后，远程画面将显示在此处</div>
+  </main>
+</div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const deviceIdInput=$('deviceId'), passwordInput=$('password');
+  const connectBtn=$('connectBtn'), disconnectBtn=$('disconnectBtn');
+  const statusEl=$('status'), logEl=$('log'), canvas=$('screen'), ctx=canvas.getContext('2d');
+  const overlay=$('overlay'), uploadBtn=$('uploadBtn'), fileInput=$('fileInput');
+  const transfersEl=$('transfers');
+
+  let ws=null, connected=false, screenW=0, screenH=0, beatTimer=null;
+  const CHUNK=64*1024;
+  const offers=new Map();      // id -> {name,size,chunks,received,parts,element}
+  const incoming=new Map();    // 接收 -> {name,size,chunks,received,parts}
+
+  function log(msg){
+    const d=document.createElement('div');
+    const t=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    d.innerHTML='<span class="t">['+t+']</span> '+msg;
+    logEl.appendChild(d); logEl.scrollTop=logEl.scrollHeight;
+  }
+  function setStatus(text,cls){ statusEl.textContent=text; statusEl.className='status'+(cls?' '+cls:''); }
+  function send(obj){ if(ws&&ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
+
+  function connect(){
+    const deviceId=deviceIdInput.value.trim(), password=passwordInput.value.trim();
+    if(!/^\d{9}$/.test(deviceId)){ log('请输入 9 位设备 ID'); return; }
+    if(!password){ log('请输入临时密码'); return; }
+    const scheme=location.protocol==='https:'?'wss:':'ws:';
+    const url=scheme+'//'+location.host+'/ws/controller';
+    log('正在连接信令服务器…'); setStatus('连接中…');
+    try{ ws=new WebSocket(url); }catch(e){ log('创建连接失败：'+e.message); setStatus('连接失败','err'); return; }
+    ws.onopen=()=>{ log('已连接服务器，发送连接请求…');
+      send({type:'connect_request',device_id:deviceId,password:password});
+      beatTimer=setInterval(()=>send({type:'heartbeat'}),25000); };
+    ws.onmessage=(e)=>{ let m; try{m=JSON.parse(e.data);}catch(_){return;} handle(m); };
+    ws.onerror=()=>log('WebSocket 发生错误');
+    ws.onclose=()=>{ log('与服务器的连接已关闭'); reset(); };
+  }
+
+  function handle(m){
+    switch(m.type){
+      case 'connected':
+        connected=true; overlay.style.display='none';
+        setStatus('已连接 · 设备 '+(m.device_id||''),'ok');
+        connectBtn.disabled=true; disconnectBtn.disabled=false; uploadBtn.disabled=false;
+        canvas.focus(); log('远程控制连接已建立'); break;
+      case 'reject': log('连接被拒绝：'+(m.reason||'对方未同意')); setStatus('连接被拒绝','warn'); break;
+      case 'error': log('错误：'+(m.reason||'未知错误')); setStatus('错误','err'); break;
+      case 'peer_disconnected': log('对方已断开连接'); reset(); break;
+      case 'screen': render(m); break;
+
+      case 'file_offer': onOffer(m); break;
+      case 'file_chunk': onChunk(m); break;
+      case 'file_end': onEnd(m); break;
+      case 'file_progress': onProgress(m); break;
+      case 'file_accept': onAccept(m); break;
+      case 'file_cancel': log('文件传输取消：'+(m.reason||'')); break;
+    }
+  }
+
+  function render(m){
+    screenW=m.screen_width||m.width; screenH=m.screen_height||m.height;
+    const img=new Image();
+    img.onload=()=>{ if(canvas.width!==img.width||canvas.height!==img.height){canvas.width=img.width;canvas.height=img.height;}
+      ctx.drawImage(img,0,0); };
+    img.src='data:image/jpeg;base64,'+m.data;
+  }
+
+  function reset(){
+    connected=false; overlay.style.display='flex'; setStatus('未连接');
+    connectBtn.disabled=false; disconnectBtn.disabled=true; uploadBtn.disabled=true;
+    if(beatTimer){clearInterval(beatTimer);beatTimer=null;}
+    if(ws){try{ws.close();}catch(_){} ws=null;}
+  }
+  function disconnect(){ if(ws&&ws.readyState===WebSocket.OPEN) send({type:'disconnect'});
+    log('您已主动断开连接'); reset(); }
+
+  // ---------- 文件传输：主控 -> 被控 ----------
+  function addTransferUI(name,size){
+    const div=document.createElement('div'); div.className='transfer';
+    div.innerHTML='<div class="row"><span class="name"></span><span class="pct">0%</span></div>'+
+                  '<div class="bar"><i></i></div>';
+    div.querySelector('.name').textContent=name;
+    transfersEl.insertBefore(div,transfersEl.firstChild);
+    return div;
+  }
+  function setTransferUI(el,pct){ el.querySelector('.pct').textContent=pct+'%';
+    el.querySelector('.bar > i').style.width=pct+'%'; }
+
+  uploadBtn.addEventListener('click',()=>fileInput.click());
+  fileInput.addEventListener('change',async()=>{
+    const files=[...fileInput.files]; fileInput.value='';
+    for(const file of files) await sendFile(file);
+  });
+
+  async function sendFile(file){
+    const id=makeId(), chunks=Math.ceil(file.size/CHUNK);
+    const el=addTransferUI('↑ '+file.name,file.size);
+    offers.set(id,{file,chunks,el});
+    send({type:'file_offer',id,name:file.name,size:file.size,chunks:chunks});
+    log('声明发送文件：'+file.name+' ('+chunks+' 片)');
+  }
+
+  function onAccept(m){
+    const o=offers.get(m.id); if(!o) return;
+    if(!m.accepted){ offers.delete(m.id); setTransferUI(o.el,0); log('对方拒绝接收 '); return; }
+    (async()=>{
+      for(let i=0;i<o.chunks;i++){
+        const buf=await o.file.slice(i*CHUNK,(i+1)*CHUNK).arrayBuffer();
+        send({type:'file_chunk',id:m.id,seq:i,data:utf8ToB64(new Uint8Array(buf))});
+        if(i%5===0||i===o.chunks-1) setTransferUI(o.el,Math.round((i+1)/o.chunks*100));
+        await new Promise(r=>setTimeout(r,0)); // 让出事件循环，避免阻塞 UI
+      }
+      send({type:'file_end',id:m.id});
+      log('文件发送完成：'+o.file.name); offers.delete(m.id);
+    })();
+  }
+
+  // ---------- 文件传输：被控 -> 主控 ----------
+  function onOffer(m){
+    const id=m.id, chunks=m.chunks||1;
+    incoming.set(id,{name:m.name,size:m.size,chunks,received:0,parts:new Map()});
+    const el=addTransferUI('↓ '+m.name,m.size);
+    incoming.get(id).el=el;
+    log('对方发来文件：'+m.name+' ('+m.size+' 字节)');
+    send({type:'file_accept',id:id,accepted:true});
+  }
+  function onChunk(m){
+    const info=incoming.get(m.id); if(!info) return;
+    info.parts.set(m.seq,b64ToBytes(m.data)); info.received=info.parts.size;
+    setTransferUI(info.el,Math.round(info.received/info.chunks*100));
+    if(info.received%10===0) send({type:'file_progress',id:m.id,received:info.received});
+  }
+  function onEnd(m){
+    const info=incoming.get(m.id); if(!info) return;
+    try{
+      const parts=[]; for(let i=0;i<info.chunks;i++) parts.push(info.parts.get(i)||new Uint8Array());
+      const blob=new Blob(parts,{type:'application/octet-stream'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+      a.download=info.name; document.body.appendChild(a); a.click();
+      setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+      log('文件接收完成：'+info.name);
+      setTransferUI(info.el,100);
+    }catch(e){ log('文件接收失败：'+e.message); }
+    incoming.delete(m.id);
+  }
+  function onProgress(m){
+    if(m.received===-1) log('对方提示文件校验失败');
+  }
+
+  function b64ToBytes(b64){
+    const bin=atob(b64), arr=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i); return arr;
+  }
+  function utf8ToB64(bytes){
+    let bin=''; const step=0x8000;
+    for(let i=0;i<bytes.length;i+=step) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+step));
+    return btoa(bin);
+  }
+  function makeId(){ return 'xxxxxxxxxxxxxxxx'.replace(/x/g,()=>Math.floor(Math.random()*16).toString(16)); }
+
+  // ---------- 鼠标键盘 ----------
+  function toScreen(e){
+    const r=canvas.getBoundingClientRect();
+    return {x:Math.max(0,Math.min(screenW,Math.round(e.offsetX*screenW/r.width))),
+            y:Math.max(0,Math.min(screenH,Math.round(e.offsetY*screenH/r.height)))};
+  }
+  function btn(b){ return b===2?'right':(b===1?'middle':'left'); }
+
+  canvas.addEventListener('mousemove',e=>{if(!connected)return;const p=toScreen(e);
+    send({type:'input',action:'mouse_move',x:p.x,y:p.y});});
+  canvas.addEventListener('mousedown',e=>{if(!connected)return;canvas.focus();const p=toScreen(e);
+    send({type:'input',action:'mouse_move',x:p.x,y:p.y});
+    send({type:'input',action:'mouse_click',button:btn(e.button),down:true});});
+  canvas.addEventListener('mouseup',e=>{if(!connected)return;
+    send({type:'input',action:'mouse_click',button:btn(e.button),down:false});});
+  canvas.addEventListener('contextmenu',e=>e.preventDefault());
+  canvas.addEventListener('wheel',e=>{if(!connected)return;e.preventDefault();const p=toScreen(e);
+    send({type:'input',action:'mouse_scroll',x:p.x,y:p.y,dx:e.deltaX,dy:e.deltaY});},{passive:false});
+
+  const avoid=['Tab',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End'];
+  canvas.addEventListener('keydown',e=>{if(!connected)return;if(avoid.includes(e.key))e.preventDefault();
+    send({type:'input',action:'key_down',key:e.key});});
+  canvas.addEventListener('keyup',e=>{if(!connected)return;send({type:'input',action:'key_up',key:e.key});});
+  canvas.addEventListener('blur',()=>{if(!connected)return;
+    ['Shift','Control','Alt'].forEach(k=>send({type:'input',action:'key_up',key:k}));});
+
+  connectBtn.addEventListener('click',connect);
+  disconnectBtn.addEventListener('click',disconnect);
+  passwordInput.addEventListener('keydown',e=>{if(e.key==='Enter')connect();});
+
+  log('主控端已就绪，请输入设备 ID 与密码');
+})();
+</script>
+</body>
+</html>
