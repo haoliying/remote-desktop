@@ -14,12 +14,35 @@
 基于 FastAPI + WebSocket，可打包为单文件 exe（Windows）或 tar（Linux）。
 """
 
+import json
 import os
 import random
 import string
 import sys
 from dataclasses import dataclass
 from typing import Dict, Optional
+
+# ---------- 配置（可用 config.json 或环境变量覆盖） ----------
+def _load_config() -> dict:
+    cfg = {
+        "token": os.environ.get("RD_TOKEN", ""),          # 访问口令，空=不校验（仅内网用）
+        "host": os.environ.get("RD_HOST", "0.0.0.0"),
+        "port": int(os.environ.get("RD_PORT", "8000")),
+        "max_hosts": int(os.environ.get("RD_MAX_HOSTS", "200")),
+    }
+    path = os.environ.get("RD_CONFIG", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "config.json"))
+    try:
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                cfg.update({k: v for k, v in json.load(f).items() if k in cfg})
+    except Exception:
+        pass
+    return cfg
+
+
+CONFIG = _load_config()
+ACCESS_TOKEN = str(CONFIG.get("token", "")).strip()
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
@@ -222,6 +245,12 @@ async def devices():
 
 async def _serve(ws: WebSocket, is_host: bool):
     """统一连接循环：信令本地处理，业务消息透明转发"""
+    # 可选访问口令校验：配置了 token 时，客户端须在 URL 带 ?token=xxx
+    if ACCESS_TOKEN:
+        supplied = ws.query_params.get("token", "")
+        if supplied != ACCESS_TOKEN:
+            await ws.close(code=4401, reason="invalid token")
+            return
     await ws.accept()
     if is_host:
         session = await manager.register_host(ws)
@@ -274,3 +303,12 @@ async def host_endpoint(ws: WebSocket):
 @app.websocket("/ws/controller")
 async def controller_endpoint(ws: WebSocket):
     await _serve(ws, is_host=False)
+
+
+if __name__ == "__main__":
+    # 打包为 exe 后直接运行入口；配置见 config.json 或环境变量
+    import uvicorn
+    print(f"RemoteDesk Relay 启动于 {CONFIG['host']}:{CONFIG['port']} "
+          f"(token={'已设置' if ACCESS_TOKEN else '未设置，仅限可信网络'})", flush=True)
+    uvicorn.run(app, host=CONFIG["host"], port=CONFIG["port"],
+                log_level="info", ws_max_size=8 * 1024 * 1024)

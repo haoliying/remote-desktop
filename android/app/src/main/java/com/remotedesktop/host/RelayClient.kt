@@ -17,12 +17,19 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** WebSocket 通道客户端：注册、收发消息、自动重连。 */
+/**
+ * WebSocket 通道客户端：注册、收发消息、自动重连。
+ * role = "host"（被控端，连 /ws/host）或 "controller"（主控端，连 /ws/controller）。
+ * onOpen 可发送握手消息（主控端发 connect_request）。
+ */
 class RelayClient(
     private val serverUrl: String,
     private val scope: CoroutineScope,
     private val onEvent: (JSONObject) -> Unit,
     private val onState: (String) -> Unit,
+    private val role: String = "host",          // host | controller
+    private val onOpenSend: (() -> JSONObject)? = null,
+    private val token: String = "",
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(java.time.Duration.ofSeconds(25))
@@ -45,13 +52,18 @@ class RelayClient(
         }
     }
 
-    /** 建立连接并阻塞等待其关闭（回调 countDown 唤醒，不空转） */
     private fun connectAndWait() {
-        val url = serverUrl.trim().trimEnd('/') + "/ws/host"
+        val path = if (role == "controller") "/ws/controller" else "/ws/host"
+        var url = serverUrl.trim().trimEnd('/') + path
+        if (token.isNotBlank()) {
+            val enc = java.net.URLEncoder.encode(token, "UTF-8")
+            url += "?token=$enc"
+        }
         val latch = CountDownLatch(1)
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 onState("已连接服务端")
+                onOpenSend?.let { send(it()) }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try { onEvent(JSONObject(text)) } catch (e: Exception) { Log.w("Relay", "bad msg", e) }
@@ -67,7 +79,6 @@ class RelayClient(
         try {
             val ws = client.newWebSocket(Request.Builder().url(url).build(), listener)
             socketRef.set(ws)
-            // 每 500ms 检查关闭标志，最多等 1 小时；stop()/断线都会唤醒
             while (!closed && latch.await(500, TimeUnit.MILLISECONDS).not()) { /* wait */ }
         } catch (e: Exception) {
             onState("连接失败：${e.message}")

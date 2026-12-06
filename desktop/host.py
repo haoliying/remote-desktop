@@ -30,8 +30,10 @@ from file_transfer import FileSender, FileReceiver
 
 
 class HostClient:
-    def __init__(self, server_url: str, download_dir: str, fps: int = 10, quality: int = 45):
+    def __init__(self, server_url: str, download_dir: str, fps: int = 10,
+                 quality: int = 45, token: str = ""):
         self.server_url = server_url.rstrip("/")
+        self.token = token.strip()
         self.download_dir = os.path.abspath(download_dir)
         self.fps = fps
         self.quality = quality
@@ -174,6 +176,9 @@ class HostClient:
 
     async def run(self):
         url = f"{self.server_url}/ws/host"
+        if self.token:
+            from urllib.parse import urlencode
+            url += "?" + urlencode({"token": self.token})
         while self.running:
             try:
                 async with websockets.connect(url, max_size=None) as ws:
@@ -201,9 +206,10 @@ def main():
     parser.add_argument("--fps", type=int, default=10, help="屏幕帧率")
     parser.add_argument("--quality", type=int, default=45, help="JPEG 质量 1-100")
     parser.add_argument("--send-file", default=None, help="连接建立后主动发送的文件路径")
+    parser.add_argument("--token", default="", help="服务端访问口令（服务端配置 token 时必填）")
     args = parser.parse_args()
 
-    client = HostClient(args.server, args.download_dir, args.fps, args.quality)
+    client = HostClient(args.server, args.download_dir, args.fps, args.quality, args.token)
     client.pending_send = args.send_file
     try:
         asyncio.run(client.run())

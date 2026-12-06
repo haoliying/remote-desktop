@@ -5,6 +5,7 @@ import org.json.JSONObject
 /** 消息类型常量（与 server/protocol.py 一致） */
 object P {
     const val REGISTERED = "registered"
+    const val CONNECT_REQUEST = "connect_request"
     const val INCOMING = "incoming"
     const val ACCEPT = "accept"
     const val REJECT = "reject"

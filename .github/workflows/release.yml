@@ -2,7 +2,7 @@ name: Build & Release
 
 # 触发方式：
 #  1. 手动：Actions 页面 Run workflow
-#  2. 打 tag：git tag v1.0.0 && git push --tags
+#  2. 打 tag：git tag v1.1.0 && git push --tags
 on:
   workflow_dispatch:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  # ---------- 电脑被控端 + 服务端：Windows exe ----------
+  # ---------- Windows：服务端 + 被控端 + 主控端 exe ----------
   build-windows:
     runs-on: windows-latest
     steps:
@@ -32,17 +32,21 @@ jobs:
       - name: Build desktop host exe
         working-directory: desktop
         run: pyinstaller host.spec --clean --noconfirm
+      - name: Build desktop controller exe
+        working-directory: desktop
+        run: pyinstaller controller.spec --clean --noconfirm
       - name: Collect artifacts
         run: |
           mkdir dist-out
           copy server\dist\remotedesk-server.exe dist-out\
           copy desktop\dist\remotedesk-host.exe dist-out\
+          copy desktop\dist\remotedesk-controller.exe dist-out\
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
           path: dist-out/*
 
-  # ---------- 电脑被控端 + 服务端：Linux tar ----------
+  # ---------- Linux：服务端 + 被控端 + 主控端 二进制，打 tar ----------
   build-linux:
     runs-on: ubuntu-latest
     steps:
@@ -61,13 +65,20 @@ jobs:
       - name: Build desktop host binary
         working-directory: desktop
         run: pyinstaller host.spec --clean --noconfirm
+      - name: Build desktop controller binary
+        working-directory: desktop
+        run: pyinstaller controller.spec --clean --noconfirm
       - name: Package tar.gz
         run: |
-          mkdir -p pkg/remotedesk-server pkg/remotedesk-host
+          mkdir -p pkg/remotedesk-server pkg/remotedesk-host pkg/remotedesk-controller pkg/scripts
           cp server/dist/remotedesk-server pkg/remotedesk-server/
           cp -r web pkg/remotedesk-server/
+          cp server/config.example.json pkg/remotedesk-server/config.example.json
           cp server/protocol.py pkg/remotedesk-server/
           cp desktop/dist/remotedesk-host pkg/remotedesk-host/
+          cp desktop/dist/remotedesk-controller pkg/remotedesk-controller/
+          cp scripts/install-server-linux.sh pkg/scripts/
+          cp scripts/install-server-windows.bat pkg/scripts/
           cp README.md pkg/
           tar -czf remotedesk-linux-x86_64.tar.gz -C pkg .
       - uses: actions/upload-artifact@v4
@@ -75,7 +86,7 @@ jobs:
           name: linux-tar
           path: remotedesk-linux-x86_64.tar.gz
 
-  # ---------- Android 被控端：APK ----------
+  # ---------- Android：双模式（被控/主控）APK ----------
   build-android:
     runs-on: ubuntu-latest
     steps:
@@ -94,7 +105,7 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist-out
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist-out/remotedesk-host.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-out/remotedesk-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
