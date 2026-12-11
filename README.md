@@ -18,7 +18,20 @@
 | 主控端 | Windows / Linux | `desktop/controller.py` | `remotedesk-controller.exe` / tar 内二进制 |
 | 被控端+主控端（双模式） | Android | `android/` | `remotedesk-android.apk` |
 
-Linux 统一打包为 `remotedesk-linux-x86_64.tar.gz`，内含三种二进制、配置示例和部署脚本。
+Linux 统一打包为 `remotedesk-linux-x86_64.tar.gz`（在 **glibc 2.31 / Debian 11** 环境构建，兼容 **glibc ≥ 2.31** 的系统，如 Ubuntu 20.04/22.04、Debian 11/12、CentOS 8/9、银河麒麟等）。解压后目录结构如下：
+
+```
+remotedesk-linux-x86_64/          # 解压根目录
+├── remotedesk-server/            # 服务端二进制 + web/ + config.example.json + protocol.py
+├── remotedesk-host/              # 被控端二进制
+├── remotedesk-controller/        # 主控端二进制
+├── scripts/                      # ★ 部署脚本就在这里（install-server-linux.sh / ...windows.bat）
+│   └── install-server-linux.sh
+├── README.md
+└── requirements.txt              # 仅"源码运行"时需要；用二进制部署无需安装依赖
+```
+
+> 若你的系统 glibc < 2.31 或二进制无法运行，见「六、本地源码运行」用系统 Python 启动。
 
 ## 二、典型流程
 
@@ -34,13 +47,15 @@ Linux 统一打包为 `remotedesk-linux-x86_64.tar.gz`，内含三种二进制�
 
 ### Linux（systemd 常驻）
 
-把 tar 包传到服务器解压后：
+把 tar 包传到服务器，**进入解压后的根目录**执行：
 
 ```bash
+tar -xzf remotedesk-linux-x86_64.tar.gz
+cd remotedesk-linux-x86_64          # 关键：先进入解压根目录
 sudo bash scripts/install-server-linux.sh
 ```
 
-脚本会：安装依赖、生成带**随机访问口令**的 `server/config.json`、创建 systemd 服务并设为开机自启。管理命令：
+脚本会：校验二进制与 glibc、生成带**随机访问口令**的 `server/config.json`、创建 systemd 服务并设为开机自启。**二进制自带运行环境，无需 pip 安装任何依赖**。管理命令：
 
 ```bash
 sudo systemctl status remotedesk-server
@@ -49,9 +64,11 @@ sudo journalctl -u remotedesk-server -f
 curl http://服务器IP:8000/api/health
 ```
 
+> 若报“未找到服务端二进制”，说明你没有进入解压根目录，或 tar 未完整解压——检查 `./remotedesk-server/remotedesk-server` 是否存在。
+
 ### Windows（NSSM 常驻）
 
-把 `nssm.exe` 放到 `scripts/` 目录，双击 `scripts/install-server-windows.bat`，选 `2` 安装为服务（选 1 仅临时测试）。访问口令在 `server/config.json` 里修改。
+解压后进入 `scripts` 目录，把 `nssm.exe` 放到该目录，双击 `install-server-windows.bat`，选 `2` 安装为服务（选 1 仅临时测试）。脚本基于 `remotedesk-server.exe` 运行，**无需安装 Python**；访问口令在 `server/config.json` 里修改。
 
 ### 配置与安全
 
@@ -110,7 +127,9 @@ cd desktop && python controller.py --server ws://localhost:8000
 
 ## 七、自动构建与发布
 
-`.github/workflows/release.yml` 在打 tag（`git tag v1.1.0 && git push --tags`）或手动触发时，并行构建 Windows 三 exe、Linux tar、Android APK，发布到 GitHub Releases。
+`.github/workflows/release.yml` 在打 tag（`git tag v1.2.0 && git push --tags`）或手动触发时，并行构建 Windows 三 exe、Linux tar、Android APK，发布到 GitHub Releases。
+
+**Linux 产物在低 glibc 容器（`python:3.11-bullseye` / glibc 2.31）中构建**，避免高版本系统（如 Ubuntu 24.04）默认构建导致 `GLIBC_2.38 not found` 的兼容性问题。当前Release：**v1.2.0**（修复了旧版 tar 缺 `scripts/` 与 glibc 2.38 兼容问题）。
 
 ## 八、安全设计
 
