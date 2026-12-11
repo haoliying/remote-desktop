@@ -127,9 +127,9 @@ cd desktop && python controller.py --server ws://localhost:8000
 
 ## 七、自动构建与发布
 
-`.github/workflows/release.yml` 在打 tag（`git tag v1.2.0 && git push --tags`）或手动触发时，并行构建 Windows 三 exe、Linux tar、Android APK，发布到 GitHub Releases。
+`.github/workflows/release.yml` 在打 tag（`git tag v1.2.1 && git push --tags`）或手动触发时，并行构建 Windows 三 exe、Linux tar、Android APK，发布到 GitHub Releases。
 
-**Linux 产物在低 glibc 容器（`python:3.11-bullseye` / glibc 2.31）中构建**，避免高版本系统（如 Ubuntu 24.04）默认构建导致 `GLIBC_2.38 not found` 的兼容性问题。当前Release：**v1.2.0**（修复了旧版 tar 缺 `scripts/` 与 glibc 2.38 兼容问题）。
+**Linux 产物在低 glibc 容器（`python:3.11-bullseye` / glibc 2.31）中构建**，避免高版本系统（如 Ubuntu 24.04）默认构建导致 `GLIBC_2.38 not found` 的兼容性问题。当前Release：**v1.2.1**（修复了旧版 tar 缺 `scripts/` 与 glibc 2.38 兼容问题）。
 
 ## 八、安全设计
 
