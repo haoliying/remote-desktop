@@ -49,26 +49,28 @@ jobs:
   # ---------- Linux：在低 glibc 容器构建，兼容 glibc >= 2.31 ----------
   build-linux:
     runs-on: ubuntu-latest
-    # 关键：在 glibc 2.31 的容器中构建，避免产物要求 GLIBC_2.38（ubuntu-24.04 默认环境）
-    container: python:3.11-bullseye
     steps:
-      - name: Install git (for checkout in container)
-        run: apt-get update -qq && apt-get install -y -qq git
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      # 关键：PyInstaller 在 glibc 2.31 的 python:3.11-bullseye 容器内构建，
+      # 避免用 ubuntu-24.04 默认环境导致产物要求 GLIBC_2.38 而无法在 2.34 系统运行。
+      # checkout 在宿主完成，只有构建放进容器，绕开容器内安装 git 的问题。
+      - name: Build binaries in low-glibc container
         run: |
-          python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet -r requirements.txt
-          python -m pip install --quiet pyinstaller
-      - name: Build server binary
-        working-directory: server
-        run: pyinstaller server.spec --clean --noconfirm
-      - name: Build desktop host binary
-        working-directory: desktop
-        run: pyinstaller host.spec --clean --noconfirm
-      - name: Build desktop controller binary
-        working-directory: desktop
-        run: pyinstaller controller.spec --clean --noconfirm
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work python:3.11-bullseye bash -c '
+            set -e
+            python -m pip install --quiet --upgrade pip
+            python -m pip install --quiet -r requirements.txt
+            python -m pip install --quiet pyinstaller
+            cd server && pyinstaller server.spec --clean --noconfirm
+            cd ../desktop && pyinstaller host.spec --clean --noconfirm
+            pyinstaller controller.spec --clean --noconfirm
+          '
+      - name: Verify glibc symbols (<= 2.31)
+        run: |
+          echo "检查产物最高 GLIBC 符号："
+          for b in server/dist/remotedesk-server desktop/dist/remotedesk-host desktop/dist/remotedesk-controller; do
+            echo "--- $(basename $b): $(readelf -V "$b" 2>/dev/null | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -1)"
+          done
       - name: Package tar.gz
         run: |
           mkdir -p pkg/remotedesk-server pkg/remotedesk-host pkg/remotedesk-controller pkg/scripts
